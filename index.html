@@ -1244,10 +1244,12 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   // SEE 0, blank or AB all mean the exam was not written: CIA below the minimum = NSSR, otherwise absent.
   // CIA below the minimum with marks in the SEE = failed (the exam was written). NSSR never depends on the student's other subjects.
   const NOT_WRITTEN = new Set(['AB', 'NSAR', 'NODATA']);
-  // pass % of a group of students: those with only not-written subjects ("pending") are left out
+  // pass % of a group of students = passed everything / appeared, the way the college counts it.
+  // Left out ("pending" here): students who wrote no main paper at all (NSSR / absent throughout).
+  // "part": wrote the exam, failed nothing, but absent / NSSR in some papers. Counted as appeared and not passed, but never as failed.
   function passOf(list) {
-    const pass = list.filter(s => s.pass).length, fail = list.filter(s => s.failCount).length, done = pass + fail;
-    return { n: list.length, pass, fail, pending: list.length - done, done, pct: done ? r2(pass / done * 100) : 0 };
+    const pass = list.filter(s => s.pass).length, fail = list.filter(s => s.failCount).length, part = list.filter(s => s.pending && !s.away).length, done = pass + fail + part;
+    return { n: list.length, pass, fail, part, pending: list.length - done, done, pct: done ? r2(pass / done * 100) : 0 };
   }
 
   function areaOf(code) { const m = code.match(/^\d{2}[A-Z]{2,5}(\d)/); return m ? (AREAS[m[1]] || 'Other') : 'Other'; }
@@ -1394,6 +1396,12 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         if (Math.abs(sumCP - st.totalCP) > 0.01) issues.push({ type: 'warn', kind: 'totalcp', field: 'totalCP', usn: st.usn, msg: `Total credit points on sheet ${st.totalCP}, sum of subjects ${sumCP}` });
       }
       students.push(st);
+    }
+
+    // away = nothing failed and no main paper written. A 1-credit paper (such as Social Immersion) alone does not count as having appeared
+    for (const st of students) {
+      const main = st.marks.filter(m => subjects[m.code].credits !== 1);
+      st.away = st.pending && !(main.length ? main : st.marks).some(m => !m.notWritten);
     }
 
     // elective group: subjects not taken by (almost) everyone
@@ -1649,7 +1657,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   function semPart(R) {   // what the final sheet needs from one semester
     const g = m => (m.cr || 0) * (m.pass ? (m.gp != null ? m.gp : m.gpCalc) : 0);
     const cnt = {}; for (const c in R.subjects) { const m = c.match(/^\d\d[A-Z]+\d(\d)\d/i); if (m) cnt[m[1]] = (cnt[m[1]] || 0) + 1; }   // the file does not say which semester: 23MBA821 is Semester 2
-    return { no: semNumber(R.meta && R.meta.semester) || +(Object.entries(cnt).sort((a, b) => b[1] - a[1])[0] || [0])[0], all: passOf(R.students), students: R.students.filter(s => s.usn).map(s => ({ usn: s.usn, name: s.name, total: s.totalMarks, max: s.maxMarks, pct: s.pct, pass: s.pass, open: s.open.length, fails: s.failCount,
+    return { no: semNumber(R.meta && R.meta.semester) || +(Object.entries(cnt).sort((a, b) => b[1] - a[1])[0] || [0])[0], all: passOf(R.students), students: R.students.filter(s => s.usn).map(s => ({ usn: s.usn, name: s.name, total: s.totalMarks, max: s.maxMarks, pct: s.pct, pass: s.pass, open: s.open.length, fails: s.failCount, away: s.away,
       credits: s.marks.reduce((a, m) => a + (m.cr || 0), 0), cp: s.marks.reduce((a, m) => a + g(m), 0) })) };
   }
   // Total marks of every semester added up. Ranked: students who are in every semester and passed every subject. The same total shares the same rank
@@ -1662,7 +1670,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       x.pass = x.full && L.every(s => s.pass); x.cgpa = x.pass && sum('credits') ? r2(sum('cp') / sum('credits')) : null; x.rank = null;
       return x;
     });
-    const full = students.filter(x => x.full), waiting = full.filter(x => !x.pass && !x.fails).length, ranked = full.filter(x => x.pass).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+    const full = students.filter(x => x.full), waiting = full.filter(x => !x.pass && !x.fails && x.sem.some(s => s.away)).length, ranked = full.filter(x => x.pass).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
     ranked.forEach((x, i) => { x.rank = i && ranked[i - 1].total === x.total ? ranked[i - 1].rank : i + 1; });
     const best = sems.map(({ part }) => { const P = part.students.filter(s => s.pass), m = Math.max(...P.map(s => s.total)); return P.filter(s => s.total === m); });
     const cls = {}; ranked.forEach(x => { const c = pctClass(x.pct); cls[c] = (cls[c] || 0) + 1; });
@@ -2161,7 +2169,9 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
       line('Total number of students', n);
       line('Students passed in all subjects', passed.length, { num: { color: C.passT } });
       line('Students failed in one or more subjects', all.fail, { num: all.fail ? { color: C.failT } : null });
-      if (all.pending) line('Not completed – only absent / NSSR subjects (not counted as failed or in the pass %)', all.pending, { label: { wrap: 1 }, num: { color: C.warnT } });
+      if (all.part) line('Not completed – absent / NSSR in some papers (appeared, not passed, not failed)', all.part, { label: { wrap: 1 }, num: { color: C.warnT } });
+      if (all.pending) line('Absent / NSSR – wrote none of the main papers (left out of the pass %)', all.pending, { label: { wrap: 1 }, num: { color: C.warnT } });
+      line('Students counted in the pass % (appeared)', all.done);
       sh.section('B.  Students failed – by number of subjects');
       const maxF = Math.max(7, ...S.map(s => s.failCount || 0)); let r1 = sh.rows.length;
       for (let f = 1; f <= maxF; f++) { const c = S.filter(s => s.failCount === f).length; line(`Failed in ${f} subject${f > 1 ? 's' : ''}`, c, { num: c ? { color: C.failT } : null }); }
@@ -2182,7 +2192,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
       sh.bar(3, r1, sh.rows.length - 1, '6FA8DC');
       sh.section('E.  Class-wise (% of marks)');
       r1 = sh.rows.length;
-      for (const c of CLASSES.concat(all.pending ? ['Not completed'] : [])) line(c, S.filter(s => s.classDesc === c).length);
+      for (const c of CLASSES.concat(all.pending || all.part ? ['Not completed'] : [])) line(c, S.filter(s => s.classDesc === c).length);
       sh.bar(3, r1, sh.rows.length - 1, '6FA8DC');
       sh.section('F.  SGPA of students who passed all subjects');
       const sgLine = (l, v, f) => { const z = k % 2 === 1; sh.add([cell(++k, N, z), cell(l, null, z), cell(v, Object.assign({ b: 1 }, f || D2), z), cell('', null, z)]); };
@@ -2583,6 +2593,8 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     };
     // pages added by the office: the same rules as on the pages above, by kind of page
     const parts = {};   // the rows of a table that runs over more than one page: one total
+    // students who appeared but are neither passed nor failed (absent / NSSR in some papers): not printed, but known from the printed pass %
+    const rest = (a, b, x) => { const v = [a, b, x].map(u => (u && !u.added ? N0(u) : null)); return v.some(k => k == null) || !v[2] ? 0 : Math.max(0, Math.round(v[0] / v[2] * 100) - v[0] - v[1]); };
     function newPage(p, { R, D0, cell, old, slotsOf, end, g, box }) {
       const s = p.spec, set = parts[p.key.split('.')[0]] = parts[p.key.split('.')[0]] || []; if (!R.length || s.type === 'text') return;
       const last = cell(end, 0) && cell(end, 0).was === 'Total' ? end : 0, q = R.filter(i => i !== last), rowsOf = q.concat(D0.filter(i => i !== last));
@@ -2597,7 +2609,8 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
       if (s.what === 'avg') return bars([2, 3], v => v.toFixed(1));
       if (s.what === 'grades') return bars([1, 2, 3, 4, 5, 6, 7, 8]);
       if (s.what === 'skew') return;
-      const pc = (i, w) => percent(cell(i, w + 4), null, [cell(i, w + 2), cell(i, w + 3)], () => { const a = N(cell(i, w + 2)), b = N(cell(i, w + 3)); return a == null || b == null ? null : ratio(a, a + b); }, p2);
+      const more = (i, w) => rest(cell(i, w + 2), cell(i, w + 3), cell(i, w + 4));
+      const pc = (i, w) => percent(cell(i, w + 4), null, [cell(i, w + 2), cell(i, w + 3)], () => { const a = N(cell(i, w + 2)), b = N(cell(i, w + 3)); return a == null || b == null ? null : ratio(a, a + b + (i === last ? sum(q.map(k => more(k, w))) : more(i, w))); }, p2);
       for (const i of q) { pair(cell(i, o + 2), cell(i, o + 3), cell(i, o + 1)); pc(i, o); } for (const i of rowsOf) set.push(c => cell(i, o + c));
       if (last) { for (const c of [1, 2, 3]) total(cell(last, o + c), set.map(f => f(c))); pc(last, o); }
       s.what === 'pass' ? bars([4], p2) : bars([2, 3]);
@@ -2638,9 +2651,9 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
         const T = pages.find(x => x.key === 'Results Trend#1'), c = (i, k) => T && T.cell && T.cell(i, k), a = over('Passed'), b = over('Failed'), x = over(/^Pass percentage, /), n = c(1, 2);
         if (n && a && b) { const all0 = N0(a) + N0(b), all = () => all0 + N(n) - N0(n); if (!hit(b)) calc(a, [c(2, 2)], () => val(c(2, 2))); if (!hit(a)) calc(b, [n, c(2, 2)], () => (N(n) == null || N(c(2, 2)) == null || all() < N(c(2, 2)) ? null : whole(all() - N(c(2, 2))))); }
         if (a && b && (hit(a) || hit(b))) pair(a, b); else if (a && b) { (feeds[id(a)] = feeds[id(a)] || []).push(id(b)); (feeds[id(b)] = feeds[id(b)] || []).push(id(a)); }
-        if (a && b && !hit(a) && !hit(b)) calc(x, [c(3, 2)], () => val(c(3, 2))); calc(x, a && b && (hit(a) || hit(b)) ? [a, b] : [], () => on(ratio(N(a), N(a) + N(b)), p0));
+        if (a && b && !hit(a) && !hit(b)) calc(x, [c(3, 2)], () => val(c(3, 2))); calc(x, a && b && (hit(a) || hit(b)) ? [a, b] : [], () => on(ratio(N(a), N(a) + N(b) + rest(a, b, x)), p0));
         for (const u of [a, b, c(3, 2)]) if (u && x) (feeds[id(u)] = feeds[id(u)] || []).push(id(x));
-        const line = box.find(u => /\d+ of \d+ students passed/.test(u.was)); calc(line, [a, b], () => (N(a) == null || N(b) == null ? null : line.was.replace(/\d+ of \d+/, `${N(a)} of ${N(a) + N(b)}`)));
+        const line = box.find(u => /\d+ of \d+ students passed/.test(u.was)); calc(line, [a, b], () => (N(a) == null || N(b) == null ? null : line.was.replace(/\d+ of \d+/, `${N(a)} of ${N(a) + N(b) + rest(a, b, x)}`)));
         plot(g, [{ j: 0, i: 0, u: c(3, 5), fmt: p0 }, { j: 0, i: 1, u: c(3, 4), fmt: p0 }, { j: 0, i: 2, u: c(3, 3), fmt: p0 }, { j: 1, i: 3, u: x, fmt: p0 }]);
       } else if (p.name === 'Faculty-wise Results') {
         for (const i of R) { const [a, b, x] = [9, 8, 10].map(c => cell(i, c)); if (!a || !b) continue; pair(a, b); calc(x, [a, b], () => on(N(a) == null || N(b) == null ? null : ratio(N(a), N(a) + N(b)), p2)); }
@@ -2650,8 +2663,9 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
         plot(g, rowsOf.map((x, i) => ({ j: 0, i, u: x[1] })), rowsOf.map((x, i) => ({ i, u: x[0] })));
       } else if (/-wise Results$/.test(p.name) && g && tb) {
         const last = end, q = R.filter(i => i !== last), at0 = c => q.concat(D0.filter(i => i !== last)).map(i => cell(i, c));
-        for (const i of R) { const [n, a, b, x, y] = [1, 2, 3, 4, 5].map(c => cell(i, c)); if (i === last) [1, 2, 3].forEach(c => total(cell(last, c), at0(c))); else pair(a, b, n); percent(x, y, [a, b], () => (N(a) == null || N(b) == null ? null : ratio(N(a), N(a) + N(b))), p2); }
-        const line = box[1], list = f => (f === N ? q : tab.rows.map(x => x.id).slice(1, -1)).map(i => { const v = [1, 2, 3].map(c => f(cell(i, c))), k = cell(i, 0); return { k: f === N ? val(k) : k.was, n: v[0], pass: v[1], fail: v[2], pct: v[1] + v[2] ? 1 : null }; });
+        const more = i => rest(cell(i, 2), cell(i, 3), cell(i, 4));
+        for (const i of R) { const [n, a, b, x, y] = [1, 2, 3, 4, 5].map(c => cell(i, c)); if (i === last) [1, 2, 3].forEach(c => total(cell(last, c), at0(c))); else pair(a, b, n); percent(x, y, [a, b], () => (N(a) == null || N(b) == null ? null : ratio(N(a), N(a) + N(b) + (i === last ? sum(q.map(more)) : more(i)))), p2); }
+        const line = box[1], list = f => (f === N ? q : tab.rows.map(x => x.id).slice(1, -1)).map(i => { const v = [1, 2, 3].map(c => f(cell(i, c))), k = cell(i, 0); return { k: f === N ? val(k) : k.was, n: v[0], pass: v[1], fail: v[2], done: v[1] + v[2] + more(i), pct: v[1] + v[2] ? 1 : null }; });
         if (line && D && D.best(list(N0)) === line.was) calc(line, [0, 1, 2, 3].flatMap(at0), () => D.best(list(N)));
         plot(g, q.flatMap((i, x) => [{ j: 0, i: x, u: cell(i, 2) }, { j: 1, i: x, u: cell(i, 3) }]), q.map((i, x) => ({ i: x, u: cell(i, 0) })), slotsOf(q));
       } else if (g && box.some(u => u.was.startsWith('Most students scored\n'))) {
@@ -2844,8 +2858,8 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
   const avg = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
   const outOf50 = (list, k) => list.filter(m => m[k] != null && !(k === 'see' && m.notWritten)).map(m => m[k] / m[k + 'Max'] * 50);
   function passed(g, A) {
-    if (g.students) { const p = A.passOf(g.students); return { n: p.n, pass: p.pass, fail: p.fail, pct: p.done ? r2(p.pct) : null }; }
-    const pass = g.papers.filter(m => m.pass).length, fail = g.papers.filter(m => m.fail).length; return { n: g.papers.length, pass, fail, pct: pass + fail ? r2(pass / (pass + fail) * 100) : null };
+    if (g.students) { const p = A.passOf(g.students); return { n: p.n, pass: p.pass, fail: p.fail, done: p.done, pct: p.done ? r2(p.pct) : null }; }
+    const pass = g.papers.filter(m => m.pass).length, fail = g.papers.filter(m => m.fail).length; return { n: g.papers.length, pass, fail, done: pass + fail, pct: pass + fail ? r2(pass / (pass + fail) * 100) : null };
   }
   function grades(g, A, G) {
     if (g.students) return G.map(x => g.students.filter(s => (x === 'F' ? s.failCount > 0 : s.pass && s.grade === x)).length);
@@ -2860,7 +2874,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     const n = Math.max(1, Math.ceil(list.length / PER)), per = Math.ceil(list.length / n), what = spec.what, unit = paper || (what === 'avg' && !sub) ? 'Papers' : 'Students';
     const rows = list.map(g => ({ g, label: sub ? g.code : g.k, v: what === 'avg' ? { n: g.papers.length, cia: avg(outOf50(g.papers, 'cia')), see: avg(outOf50(g.papers, 'see')) } : what === 'grades' ? grades(g, ctx.A, T.GRADES) : passed(g, ctx.A) }));
     const say = what === 'avg' ? 'Average of all papers, out of 50' : what === 'grades' ? (sub || paper ? 'Grade in each paper' : 'Overall grade of each student') : sub ? 'Students who wrote the paper and passed' : paper ? 'All papers taught by each faculty member' : 'Students who passed in all subjects';
-    const notes = T.FROM + (what === 'avg' ? ' SEE averages leave out students who did not write the paper.' : ' Students who did not write a paper are counted as neither pass nor fail.');
+    const notes = T.FROM + (what === 'avg' ? ' SEE averages leave out students who did not write the paper.' : (sub || paper ? ' Students who did not write a paper are counted as neither pass nor fail.' : ' Students who wrote none of the main papers are left out of the pass percentage. Students absent or NSSR in some papers are counted as appeared but not passed.'));
     const f1 = v => (v == null ? '–' : (Math.round(v * 10) / 10).toFixed(1));
     const S = what === 'pass' ? [['Pass %', rows.map(r => r.v.pct || 0), HEX.accent1]] : what === 'count' ? [['Passed', rows.map(r => r.v.pass), HEX.accent3], ['Failed', rows.map(r => r.v.fail), HEX.accent4]]
       : what === 'avg' ? [['CIA', rows.map(r => r2(r.v.cia || 0)), HEX.accent1], ['SEE', rows.map(r => r2(r.v.see || 0)), HEX.accent2]] : T.GRADES.map((g, i) => [g, rows.map(r => r.v[i]), GCOL[i]]);
@@ -2874,7 +2888,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
       const cells = r => (wide ? r.v.map(v => td(v)) : what === 'avg' ? [td(r.v.n), td(f1(r.v.cia), { bold: true }), td(f1(r.v.see), { bold: true })] : [td(r.v.n), td(r.v.pass), td(r.v.fail, r.v.fail ? { bold: true, color: T.FAIL } : {}), td(r.v.pct == null ? null : r.v.pct.toFixed(2) + '%', { bold: true })]);
       const long = k => ({ align: 'left', bold: !sub, fontSize: k.length > 60 ? 9 : k.length > 34 ? 10 : 12 }), body = part.map((r, i) => zebra([...(sub ? [td(r.g.code)] : []), td(r.g.k, long(r.g.k)), ...cells(r)], i));
       if (last && !wide && what !== 'avg') {
-        const t = k => rows.reduce((a, r) => a + r.v[k], 0), o = { bold: true, fill: { color: panel } }, d = t('pass') + t('fail');
+        const t = k => rows.reduce((a, r) => a + r.v[k], 0), o = { bold: true, fill: { color: panel } }, d = t('done');
         body.push([td('Total', Object.assign({ align: 'left' }, sub ? { colspan: 2 } : {}, o)), td(t('n'), o), td(t('pass'), o), td(t('fail'), o), td(d ? r2(t('pass') / d * 100).toFixed(2) + '%' : null, o)]);
       }
       T.table(s, [[...(sub ? [th('Code')] : []), th(BY[spec.by], L), ...heads.map(h => th(h))]].concat(body), tx, 1.75, [...names, ...heads.map(() => vw)], few ? 0.62 : Math.min(0.5, 5 / (body.length + 1)), 12);
@@ -3022,7 +3036,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
 
     const split = (key, order) => {
       const by = {}; for (const s of S) { const k = key(s) || 'Not given'; (by[k] = by[k] || []).push(s); }
-      return Object.keys(by).sort(order || ((a, b) => (a === 'Not given') - (b === 'Not given') || by[b].length - by[a].length || a.localeCompare(b))).map(k => { const p = A.passOf(by[k]); return { k, list: by[k], n: p.n, pass: p.pass, fail: p.fail, pending: p.pending, pct: p.done ? r2(p.pct) : null }; });
+      return Object.keys(by).sort(order || ((a, b) => (a === 'Not given') - (b === 'Not given') || by[b].length - by[a].length || a.localeCompare(b))).map(k => { const p = A.passOf(by[k]); return { k, list: by[k], n: p.n, pass: p.pass, fail: p.fail, done: p.done, pending: p.pending, pct: p.done ? r2(p.pct) : null }; });
     };
     const ranked = S.filter(s => s.pass && s.sgpa != null).sort((a, b) => b.sgpa - a.sgpa || String(a.usn).localeCompare(String(b.usn)));
     const bipCodes = codes.filter(c => /business\s*immersion|\bBIP\b/i.test(ctx.subjName(c)));
@@ -3066,7 +3080,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
   }
 
   // the line under the title of the results-by-group pages
-  const best = rows => { const f = rows.filter(r => r.fail === 0 && r.n), w = rows.filter(r => r.fail); return !w.length ? 'Every student passed' : f.length ? `All passed: ${f.map(r => `${r.k} (${r.n})`).join(', ')}` : rows.filter(r => r.pct != null).map(r => `${r.k}: ${r.pass} of ${r.pass + r.fail} passed`).join('   |   '); };
+  const best = rows => { const f = rows.filter(r => r.done && r.pass === r.done), w = rows.filter(r => r.pass < r.done); return !w.length ? 'Every student passed' : f.length ? `All passed: ${f.map(r => `${r.k} (${r.n})`).join(', ')}` : rows.filter(r => r.pct != null).map(r => `${r.k}: ${r.pass} of ${r.done} passed`).join('   |   '); };
 
   // ---------- drawing ----------
   function draw(ctx, target, M) {
@@ -3153,7 +3167,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
       text(s, big, { x: x + d * 0.25, y: y + d * 0.36, w: d * 0.5, h: d * 0.16, fontSize: 36, bold: true, align: 'center', color: dark });
       text(s, small, { x: x + d * 0.25, y: y + d * 0.52, w: d * 0.5, h: d * 0.1, fontSize: 14, align: 'center', color: mute });
     };
-    const pending = M.all.pending ? ` ${M.all.pending} student(s) who did not write a paper are counted as neither pass nor fail.` : '';
+    const pending = (M.all.pending ? ` ${M.all.pending} student(s) who wrote none of the main papers (absent / NSSR) are left out of the pass percentage.` : '') + (M.all.part ? ` ${M.all.part} student(s) absent or NSSR in some papers, with nothing failed, are counted as appeared but not passed.` : '');
     const exam = `${M.semRoman} Semester ${M.program}${M.exam ? ' ' + M.exam : ''} Examination`;
 
     if (ctx.only) { section('New page'); put({ n: 0, spec: ctx.only }); return P; }
@@ -3255,7 +3269,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     const upd = oOk ? 'The older batches were typed in Fill in details. The present batch comes from the analysis.' : 'UPDATE BY HAND: the yellow batches are samples until they are typed in Fill in details. The present batch comes from the analysis.';
     s = slide('Results Trend', `${M.semWord} Semester   |   pass and fail across four batches`, upd); if (!oOk) tag(s, 'Older batches are samples – update');
     const nn = (k) => older.map(o => o.failed[k]);
-    const tr = [trendHead, trend(1, 'Total No of Students', M.n, older.map(o => o.n), 0), trend(2, 'Total No of Students passed in all subjects', M.all.pass, older.map(o => o.pass), 1), trend(3, 'Pass Percentage', pct0(M.all.pct), older.map(o => pct0(o.pass / o.n * 100)), 2, 1), trend(4, 'Fail Percentage', pct0(100 - M.all.pct), older.map(o => pct0(100 - o.pass / o.n * 100)), 3, 1)];
+    const tr = [trendHead, trend(1, 'Total No of Students', M.all.done, older.map(o => o.n), 0), trend(2, 'Total No of Students passed in all subjects', M.all.pass, older.map(o => o.pass), 1), trend(3, 'Pass Percentage', pct0(M.all.pct), older.map(o => pct0(o.pass / o.n * 100)), 2, 1), trend(4, 'Fail Percentage', pct0(100 - M.all.pct), older.map(o => pct0(100 - o.pass / o.n * 100)), 3, 1)];
     M.failedIn.forEach((v, i) => tr.push(trend(5 + i, `Total no of Students failed in ${i + 1}${i === 6 ? ' or more' : ''} subject${i ? 's' : ''}`, v, nn(i), 4 + i)));
     tr.push(trend(12, 'No of Students in M.P Case', M.mp, older.map(o => o.mp), 11), trend(13, 'No of Students in NSSR Case', M.nssr, older.map(o => o.nssr), 12));
     table(s, tr, 0.6, 1.45, [0.8, 5.0, 1.6, 1.577, 1.577, 1.576], tr.map((x, i) => (i ? 0.371 : 0.5)), 13);
@@ -5584,9 +5598,9 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     const card = (name, chip, attrs, L, x, why, notes) => `<section class="card notw" aria-label="${name}"><div class="cardh"><h3>${name}</h3><span class="chip static">${chip}</span></div>
       <div class="notwg"><button type="button" ${attrs} ${L.length ? '' : 'disabled'}><b>${L.length}</b><small>student${L.length === 1 ? '' : 's'} · ${ex(x)}</small><em>${why}</em></button></div><p class="calcu">${notes.filter(Boolean).join(' ')}</p></section>`;
     const away = (k, other, name, otherName, why) => {
-      const of = (s, y) => s.marks.filter(m => m.status === y).length, L = S.filter(s => of(s, k)), both = L.filter(s => of(s, other)).length, open = L.filter(s => s.pending).length;
+      const of = (s, y) => s.marks.filter(m => m.status === y).length, L = S.filter(s => of(s, k)), both = L.filter(s => of(s, other)).length, open = L.filter(s => s.away).length, part = L.filter(s => s.pending && !s.away).length;
       return card(name, 'not counted as failed', `data-notw="${k}"`, L, L.reduce((a, s) => a + of(s, k), 0), why, [!L.length && `No ${name} cases in this result.`,
-        open && `${st(open)} ${open === 1 ? 'has' : 'have'} no failed subject, so ${open === 1 ? 'is' : 'are'} counted as neither passed nor failed.`, both && `${st(both)} ${both === 1 ? 'is' : 'are'} also ${otherName} in another subject.`]);
+        open && `${st(open)} wrote none of the main papers, so ${open === 1 ? 'is' : 'are'} left out of the pass percentage.`, part && `${st(part)} wrote the other papers and failed none: counted as appeared, but not passed.`, both && `${st(both)} ${both === 1 ? 'is' : 'are'} also ${otherName} in another subject.`]);
     };
     const F = S.filter(s => s.failCount), low = F.reduce((a, s) => a + s.failed.filter(m => m.status === 'CIA').length, 0);
     const by = [['1 subject', F.filter(s => s.failCount === 1).length], ['2 subjects', F.filter(s => s.failCount === 2).length], ['3 or more', F.filter(s => s.failCount > 2).length]];
@@ -5626,7 +5640,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     const o = U('overview', {}); if (!['fail', 'border', 'risk'].includes(o.att)) o.att = 'fail'; if (o.stat !== 'subjects') o.stat = 'students';
     // marks bands
     const first = S.filter(s => s.pass && s.pct >= 60 && s.pct < 70).length;
-    const bands = [['70% +', dist, '#0f8a6c'], ['60–70%', first, '#7fcdb6'], ['Below 60%', pass.length - dist - first, '#c3b59a'], ['Not cleared', fail, '#e8793a'], ['Absent / NSSR only', all.pending, '#d9a94e']].filter(x => x[1]);
+    const bands = [['70% +', dist, '#0f8a6c'], ['60–70%', first, '#7fcdb6'], ['Below 60%', pass.length - dist - first, '#c3b59a'], ['Not cleared', fail, '#e8793a'], ['Absent / NSSR only', all.pending + all.part, '#d9a94e']].filter(x => x[1]);
     // CIA / SEE averages over every mark that has both
     let ci = 0, cm = 0, se = 0, sm = 0;
     S.forEach(s => s.marks.forEach(m => { const x = R.subjects[m.code]; if (x && typeof m.cia === 'number' && typeof m.see === 'number') { ci += m.cia; cm += x.ciaMax; se += m.see; sm += x.seeMax; } }));
@@ -5647,7 +5661,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
       ${batchBar(false)}<section class="card rhead"><div class="rh-top"><div class="rh-t"><div class="rh-inst">${esc(M.institution || 'Result analysis')}</div><h2>${esc(M.program || resultTitle())}</h2>
           <p>${esc(facts.join('  ·  '))}</p>${uploadedLine()}</div>
           <div class="rh-act noprint"><button class="btn" data-view="exam">Exam office</button><button class="btn primary" data-view="report">Official report</button></div></div>
-        <div class="rh-kpi">${[[all.pending ? 'Students' : 'Students appeared', n, 'students'], ['Passed all subjects', pass.length, 'passed', pass.length && 'good'], ['With failures', fail, 'failed', fail && 'bad'], ['Pass percentage', passPct.toFixed(2) + '%', 'passed'], ['Average SGPA', fmt(sg.mean, 2), 'toppers'], ['Highest SGPA', tops.length ? fmt(tops[0].sgpa, 2) : '–', 'toppers']].map(([k, v, g, tone]) => `<button data-view="${g}"${tone ? ` class="t-${tone}"` : ''}><span>${k}</span><b data-roll>${v}</b></button>`).join('')}</div></section>
+        <div class="rh-kpi">${[[all.pending ? 'Students' : 'Students appeared', n, 'students'], ['Passed all subjects', pass.length, 'passed', pass.length && 'good'], ['With failures', fail, 'failed', fail && 'bad'], [all.pending ? `Pass % (of ${all.done})` : 'Pass percentage', passPct.toFixed(2) + '%', 'passed', '', `${all.pass} of the ${all.done} students who appeared passed everything` + (all.pending ? `. ${all.pending} who wrote none of the main papers ${all.pending === 1 ? 'is' : 'are'} left out` : '')], ['Average SGPA', fmt(sg.mean, 2), 'toppers'], ['Highest SGPA', tops.length ? fmt(tops[0].sgpa, 2) : '–', 'toppers']].map(([k, v, g, tone, tip]) => `<button data-view="${g}"${tip ? ` data-tip="${esc(tip)}"` : ''}${tone ? ` class="t-${tone}"` : ''}><span>${k}</span><b data-roll>${v}</b></button>`).join('')}</div></section>
       ${specialCard(R, 'saved')}
       <section class="card c-cls"><div class="cardh"><h3>Average marks</h3><span class="chip" data-go="insights|tab|naac">Classes</span></div>
         <div class="huge"><span data-roll>${fmt(I.pctStats.mean, 1)}</span><small>%</small></div>
@@ -5682,7 +5696,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     </aside></div>
     <div class="split">
       <div class="card"><div class="cardh"><h3>Batch performance</h3>${R.meta.examYear ? `<span class="chip static">${esc(R.meta.examYear)}</span>` : ''}</div>
-        ${lineRings([{ label: 'Passed every subject', v: passPct, color: '#0f8a6c', note: `${all.pass} of ${all.done} students with a result` }, { label: 'Average marks', v: I.pctStats.mean, color: '#f08a4b', note: 'Average of all students, out of 100' }, { label: 'Scored 70% or more', v: dist / n * 100, color: '#8fd0c0', note: `${dist} of ${n} students` }], passPct.toFixed(1) + '%', 'passed')}</div>
+        ${lineRings([{ label: 'Passed every subject', v: passPct, color: '#0f8a6c', note: `${all.pass} of ${all.done} students who appeared` }, { label: 'Average marks', v: I.pctStats.mean, color: '#f08a4b', note: 'Average of all students, out of 100' }, { label: 'Scored 70% or more', v: dist / n * 100, color: '#8fd0c0', note: `${dist} of ${n} students` }], passPct.toFixed(1) + '%', 'passed')}</div>
       <div class="card"><div class="cardh"><h3>Grade distribution</h3><span class="chip" data-view="passed">View all</span></div>
         <div style="display:flex;gap:22px;align-items:stretch;flex-wrap:wrap">
           <div style="flex:1;min-width:260px">${caps(grades.map(g => ({ label: g, v: gc[g], cls: g === 'F' ? 'cbad' : undefined, tip: `${g}: ${gc[g]} students (${(gc[g] / n * 100).toFixed(1)}%)`, go: g === 'F' ? 'failed' : 'passed|grade|' + g })))}</div>
@@ -5835,7 +5849,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
       <section class="card"><div class="cardh"><h3>Total marks of every student</h3></div>
         ${table('finalAll', [{ key: 'rank', label: 'Rank', num: 1 }, { key: 'usn', label: 'USN' }, { key: 'name', label: 'Name' }].concat(sems.map((s, i) => ({ key: 's' + s.no, label: sNo(s.no), num: 1, get: x => x.sem[i] ? x.sem[i].total : null })), [{ key: 'total', label: 'Total', num: 1 }, { key: 'max', label: 'Out of', num: 1 }, { key: 'pct', label: '%', num: 1, dec: 2, xv: x => x.pct == null ? null : +x.pct.toFixed(2) }, { key: 'cgpa', label: 'CGPA', num: 1, dec: 2 },
           { key: 'res', label: 'Result', get: x => !x.full ? 'Not in ' + semsText(nos.filter((n, i) => !x.sem[i])) : x.pass ? 'Passed all' : `${x.open} subject${x.open === 1 ? '' : 's'} to clear`, html: x => !x.full ? `<span class="pill warn">Not in ${semsText(nos.filter((n, i) => !x.sem[i]))}</span>` : x.pass ? '<span class="pill good">✓ Passed all</span>' : `<span class="pill bad">${x.open} to clear</span>` }]), F.students, { noun: 'students', sheet: 'Final result', sort: 'rank' })}
-        <p class="muted" style="font-size:12px;margin-top:10px">Total = the marks of all subjects in ${semsText(nos)} added up (out of ${most || '–'}). Ranks are given to students who are in every semester and passed every subject; the same total gets the same rank.${not ? ` ${not} student${not === 1 ? ' has' : 's have'} subjects to clear, so no rank.` : ''}${F.waiting ? ` ${F.waiting} of them ${F.waiting === 1 ? 'has' : 'have'} only Absent or NSSR cases, nothing failed, so ${F.waiting === 1 ? 'is' : 'are'} left out of the pass percentage.` : ''}${part ? ` ${part} student${part === 1 ? ' is' : 's are'} not in every semester, so no rank.` : ''}${F.sameMax ? '' : ' The maximum marks are not the same for everyone, so look at the % too.'} CGPA uses the credits of all these semesters.</p></section>`;
+        <p class="muted" style="font-size:12px;margin-top:10px">Total = the marks of all subjects in ${semsText(nos)} added up (out of ${most || '–'}). Ranks are given to students who are in every semester and passed every subject; the same total gets the same rank.${not ? ` ${not} student${not === 1 ? ' has' : 's have'} subjects to clear, so no rank.` : ''}${F.waiting ? ` ${F.waiting} of them ${F.waiting === 1 ? 'has' : 'have'} nothing failed but wrote none of the main papers in a semester, so ${F.waiting === 1 ? 'is' : 'are'} left out of the pass percentage.` : ''}${part ? ` ${part} student${part === 1 ? ' is' : 's are'} not in every semester, so no rank.` : ''}${F.sameMax ? '' : ' The maximum marks are not the same for everyone, so look at the % too.'} CGPA uses the credits of all these semesters.</p></section>`;
   }
   V.compare = function () {
     const o = U('compare', { ids: '' }), ready = resultList.every(r => finalCache[r.id]);   // opens on the final sheet once two semesters of one batch are there
@@ -5934,7 +5948,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     const reasons = [...new Set(all.flatMap(s => s.failed.map(m => m.status)))].map(r => [r, A.REASON[r]]);
     const failCodes = [...new Set(all.flatMap(s => s.failed.map(m => m.code)))].sort();
     let h = `<h2>Failed students</h2><p class="sub">${all.length} students have ${all.reduce((a, s) => a + s.failCount, 0)} failed subject entries. Absent and NSSR (not eligible) students (SEE 0, blank or AB) did not write the exam, so they are not counted here; the full re-appear list is in <a href="#" data-view="exam">Exam office</a>.</p>
-    <div class="tiles">${tile('Students with failures', all.length, `${(pct.done ? 100 - pct.pct : 0).toFixed(1)}% of students`)}
+    <div class="tiles">${tile('Students with failures', all.length, `${(pct.done ? pct.fail / pct.done * 100 : 0).toFixed(1)}% of students who appeared`)}
       ${away ? tile('Absent', away, 'subject entries, not failures', 'exam|tab|special') : ''}${low ? tile('NSSR', low, 'subject entries, not failures', 'exam|tab|special') : ''}${['SEE', 'CIA', 'NE', 'SHEET'].map(r => { const n = all.reduce((a, s) => a + s.failed.filter(m => m.status === r).length, 0); return n ? tile(A.REASON[r], n, 'subject entries') : ''; }).join('')}
       ${tile('Failed 1 subject', all.filter(s => s.failCount === 1).length)}${tile('Failed 2 subjects', all.filter(s => s.failCount === 2).length)}${tile('Failed 3 or more', all.filter(s => s.failCount >= 3).length)}</div>
     <div class="filters">${search('failed', 'q', 'Search USN or name…')}
@@ -6911,7 +6925,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     const notMet = subs.filter(x => AT[x.code].direct != null && !AT[x.code].met);
     const gaps = subs.filter(x => x.gap != null && x.gap > 15);
     const obs = [
-      `Overall pass percentage is ${all.pct.toFixed(2)}% (${pass} of ${all.done} students passed every subject${all.pending ? `; ${all.pending} more only have absent / not eligible subjects and are left out` : ''}).`,
+      `Overall pass percentage is ${all.pct.toFixed(2)}% (${pass} of ${all.done} students passed every subject${all.pending ? `; ${all.pending} more wrote none of the main papers and are left out` : ''}${all.part ? `; ${all.part} of those who appeared failed nothing but are absent / not eligible in some papers` : ''}).`,
       worst && worst.passPct < 100 ? `Lowest subject pass rate: ${subjLabel(worst.code)}, ${worst.passPct.toFixed(1)}%.` : 'Every subject has a 100% pass rate.',
       notMet.length ? `Course attainment is below the target level (${rules.attGoal}) in ${notMet.length} subject(s): ${notMet.map(x => x.code).join(', ')}.` : `Course attainment meets the target level (${rules.attGoal}) in every subject.`,
       gaps.length ? `Internal (CIA) marks are more than 15 points above SEE marks in ${gaps.map(x => x.code).join(', ')}; internal assessment there may need review.` : '',
