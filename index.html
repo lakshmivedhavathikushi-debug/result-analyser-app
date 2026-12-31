@@ -4275,6 +4275,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     const r = await fetch(url, opt);
     let data = null; try { data = await r.json(); } catch (e) { /* not json */ }
     if (r.status === 401 && me && url !== '/api/me/password') { me = null; showAuth('login', 'Your session has ended. Please sign in again.'); }
+    if (r.status === 423 && data && data.locked) { me = null; showLock(data.locked); }
     if (r.status === 403 && data && /change your password/.test(data.error || '')) { me.mustChange = true; showAuth('change'); }
     if (!r.ok) { const err = new Error((data && data.error) || `Server error (${r.status})`); err.status = r.status; throw err; }
     return data;
@@ -5054,9 +5055,36 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
         <input id="nuPass" placeholder="Temporary password" value="${tempPassword()}" required>
         <button class="btn primary" type="submit">Add user</button></form></div>
     <div class="card"><h3>Users</h3><div id="userList" class="muted">Loading…</div></div>
+    ${DESK ? '<div class="card" id="pcCard"><h3>Signed-in computers, everywhere</h3><div id="pcList" class="muted">Loading…</div></div>' : ''}
     <div class="card"><h3>Activity log</h3><p class="sub">Sign-ins, uploads, deletions and changes (latest 500).</p><div id="auditList" class="muted">Loading…</div></div>`;
   };
+  // every computer that has a key, wherever it is (desktop/licence.js, service/): opened with the owner code, so the admin of a stolen copy cannot see it
+  let pcNow = null;
+  async function pcShow(d) {
+    const box = $('#pcList'); if (!box) return; box.className = ''; pcNow = d;
+    if (d.error) { box.innerHTML = `<p class="sub">${esc(d.error)}</p><button type="button" class="btn small" data-pc="again">Try again</button>`; return; }
+    if (d.closed) {
+      box.innerHTML = `<p class="sub">See who signed in, on which computer and from where, in any part of the world. Type your owner code once; it is forgotten when you sign out.</p><form id="pcOpen" class="pwform" autocomplete="off"><label>Owner code <input id="pcCode" type="password" spellcheck="false" autocomplete="off" required></label><div class="err" id="pcErr" aria-live="polite"></div><button class="btn primary" type="submit">Show computers</button></form>`;
+      $('#pcOpen').onsubmit = async e => { e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true; try { await api('POST', '/api/computers/open', { code: $('#pcCode').value }); await pcLoad(); } catch (x) { if ($('#pcErr')) { $('#pcErr').textContent = x.message; b.disabled = false; } } };
+      return;
+    }
+    const day = t => (t ? new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '–');
+    box.innerHTML = `<p class="sub">The place is worked out from the IP address, so it is only approximate. A revoked computer is signed out within about 20 seconds if it has internet, and needs a new key for its new code.</p>${table('pcs', [
+      { key: 'name', label: 'Key given to' }, { key: 'user', label: 'User', get: x => x.user || '–' }, { key: 'system', label: 'Computer', get: x => x.system || '–' }, { key: 'ip', label: 'IP address', get: x => x.ip || '–' }, { key: 'place', label: 'Place', get: x => x.place || '–' },
+      { key: 'last', label: 'Last sign-in', get: x => day(x.last), sortv: x => x.last || 0 }, { key: 'on', label: 'Now', xv: x => (x.on ? 'Signed in' : 'Not signed in'), html: x => (x.on ? '<span class="pill good">✓ Signed in</span>' : '<span class="pill neutral">Not signed in</span>') },
+      { key: 'act', label: '', noExport: 1, html: x => `<button type="button" class="btn small" data-pc="log|${x.code}">History</button> <button type="button" class="btn small danger" data-pc="revoke|${x.code}">Revoke</button>${x.code === d.mine ? ' <span class="muted">This computer</span>' : ''}` },
+    ], d.pcs, { noun: 'computers', sheet: 'Computers' })}<button type="button" class="btn small" data-pc="again" style="margin-top:10px">Refresh</button>`;
+  }
+  const pcLoad = async () => pcShow(await api('GET', '/api/computers').catch(e => (e.status === 423 ? null : { error: e.message })) || {});
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-pc]'); if (!b || !pcNow) return; const [what, code] = b.dataset.pc.split('|'), x = (pcNow.pcs || []).find(p => p.code === code);
+    if (what === 'again') return pcLoad(); if (!x) return;
+    if (what === 'log') return openInfo(`Sign-ins · ${x.name}`, (x.log || []).length ? `<div class="tablewrap"><table><thead><tr><th>When</th><th>User</th><th>Computer</th><th>IP address</th><th>Place</th></tr></thead><tbody>${x.log.map(l => `<tr><td>${esc(new Date(l.t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}</td><td>${esc(l.user)}</td><td>${esc(l.system || '–')}</td><td>${esc(l.ip || '–')}</td><td>${esc(l.place || '–')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sub">No sign-in yet.</p>');
+    if (!confirm(`Revoke the access of ${x.name} (${x.system || 'computer'})?\n\n${x.code === pcNow.mine ? 'THIS IS THE COMPUTER YOU ARE USING. It locks at once.\n\n' : ''}It is signed out and gets a new code. It opens again only when you make a new key for that code. The results saved on it stay there.`)) return;
+    b.disabled = true; try { await api('POST', '/api/computers/revoke', { code }); toast('Access revoked'); await pcLoad(); } catch (err) { if (err.status !== 423) showErr(err); b.disabled = false; }
+  });
   V.usersAfter = async function () {
+    if (DESK) pcLoad();
     $('#addUser').onsubmit = async e => {
       e.preventDefault();
       const body = { name: $('#nuName').value, username: $('#nuUser').value, role: $('#nuRole').value, password: $('#nuPass').value };
@@ -5076,7 +5104,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
         { key: 'active', label: 'Status', xv: u => u.active ? 'Active' : 'Disabled', html: u => (u.active ? '<span class="pill good">✓ Active</span>' : '<span class="pill neutral">Disabled</span>') + (u.mustChange ? ' <span class="pill warn">Temp password</span>' : '') },
         { key: 'lastLogin', label: 'Last sign-in', get: u => when(u.lastLogin), sortv: u => u.lastLogin || '' },
         { key: 'act', label: '', noExport: 1, html: u => u.id === me.id ? '<span class="muted">This is you</span>' :
-          `<button class="btn small" data-act="reset|${u.id}">Reset password</button> <button class="btn small" data-act="${u.active ? 'disable' : 'enable'}|${u.id}">${u.active ? 'Disable' : 'Enable'}</button> <button class="btn small danger" data-act="deluser|${u.id}">Delete</button>` },
+          `${u.role === 'admin' ? '' : `<button class="btn small" data-act="edituser|${u.id}">Edit</button> `}<button class="btn small" data-act="reset|${u.id}">Reset password</button> <button class="btn small" data-act="${u.active ? 'disable' : 'enable'}|${u.id}">${u.active ? 'Disable' : 'Enable'}</button> <button class="btn small danger" data-act="deluser|${u.id}">Delete</button>` },
       ], users, { noun: 'users', sheet: 'Users' })}</div>`;
       ui.usersById = Object.fromEntries(users.map(u => [u.id, u]));
       $('#auditList').outerHTML = `<div>${table('audit', [
@@ -5249,6 +5277,18 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
         resultList = await api('GET', '/api/results'); renderHeader(); render();
       } else {
         const u = (ui.usersById || {})[id]; if (!u) return;
+        if (act === 'edituser') {
+          openInfo('Edit user', `<form id="edUser" class="pwform" autocomplete="off"><label>Full name <input id="edName" maxlength="100" value="${esc(u.name)}" required></label>
+            <label>Username <input id="edLogin" maxlength="50" value="${esc(u.username)}" required></label><p class="muted">With a new username, they sign in with that one from now on. Their password and results stay the same.</p>
+            <div class="err" id="edErr" aria-live="polite"></div><button class="btn primary" type="submit">Save</button></form>`);
+          $('#edName').focus();
+          $('#edUser').onsubmit = async e => {
+            e.preventDefault(); const name = $('#edName').value.trim(), username = $('#edLogin').value.trim(), b = {};
+            if (name !== u.name) b.name = name; if (username !== u.username) b.username = username;
+            try { if (Object.keys(b).length) { await api('PATCH', '/api/users/' + id, b); toast('User updated'); render(); } $('#modal').classList.remove('on'); } catch (err) { $('#edErr').textContent = err.message; }
+          };
+          return;
+        }
         if (act === 'reset') {
           const pw = tempPassword();
           if (!confirm(`Reset the password for ${u.name}?${u.demo ? '' : ' They will be signed out and must choose a new password.'}`)) return;
@@ -5307,6 +5347,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     try { await enterApp(false, fly); } catch (e) { if (fly) fly.undo(); throw e; }   // the box comes back with the message
     splashDone();
     if (fly) { sky.classList.add('go'); setTimeout(() => { sky.classList.remove('leave', 'go'); fly.undo(); }, 820); }
+    if (DESK) api('GET', '/api/licence').then(l => { if (l.days >= 3) toast(`The key of this computer was last checked ${l.days} days ago. Connect to the internet within ${Math.max(1, l.limit - l.days)} day${l.limit - l.days > 1 ? 's' : ''}, or the software locks.`, 'warn'); }).catch(() => {});
     if (bad) toast('Your earlier results could not be moved yet. They are still safe on this computer and it is tried again at your next sign-in. ' + bad.message, 'bad');
     else if (moved) toast(`Your earlier results are now in your account: ${moved.added + moved.already} result set${moved.added + moved.already === 1 ? '' : 's'}.`);
   }
@@ -5318,6 +5359,20 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     $('#codeForm').onsubmit = async e => { e.preventDefault(); const b = e.target.querySelector('button[type=submit]'); b.disabled = true; try { await enter(); a.innerHTML = ''; } catch (x) { $('#authErr').textContent = x.message; b.disabled = false; } };
   }
   const EYE = '<button type="button" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/><path class="x" d="M4 4l16 16"/></svg></button>';
+  // the installed software (desktop/licence.js): this computer has no key, or its key was switched off. It comes before every login
+  function showLock(l) {
+    document.body.classList.add('locked'); setBig(false); const a = $('#auth'); a.hidden = false; $('#modal').classList.remove('on');
+    const [head, text] = { revoked: ['Access was revoked', 'The owner ended the access of this computer, and it got a new code. Send the new code to the owner and ask for a new key. The saved results are still here.'], new: ['This computer needs a key', 'Send this code to the owner of the software. You get a key back. It opens only this computer.'],
+      blocked: ['This computer is blocked', 'The owner switched off the key of this computer. The saved results are still here. Ask the owner for a new key.'],
+      late: ['Connect to the internet', `The key of this computer was not checked for more than ${l.limit} days. Connect to the internet, then press Check again.`] }[l.why] || ['Open', ''];
+    a.innerHTML = `<form class="authbox" id="lockForm" autocomplete="off"><div class="brand">${BRAND}</div><h2>${head}</h2><p class="sub">${text}</p>
+      <label for="lockCode">Code of this computer</label><input id="lockCode" readonly value="${esc(l.code)}" style="font-weight:600;letter-spacing:.08em;text-align:center"><button type="button" class="btn" id="lockCopy">Copy the code</button>
+      ${l.why === 'late' ? '' : '<label for="lockKey">Key</label><input id="lockKey" required spellcheck="false" autocapitalize="characters" placeholder="RA-XXXX-XXXX-XXXX-XXXX" maxlength="40">'}<p class="sub" style="margin:12px 0 0;font-size:12px">For safety, each sign-in is recorded for the owner: computer name, username, IP address and approximate place. Never students or marks.</p>
+      <div class="err" id="authErr" aria-live="polite"></div><button class="btn primary" type="submit">${l.why === 'late' ? 'Check again' : 'Unlock'}</button>${l.why === 'blocked' ? '<button type="button" class="btn" id="lockAgain">Check again</button>' : ''}</form>`;
+    $('#lockCopy').onclick = async () => { try { await navigator.clipboard.writeText(l.code); } catch (e) { $('#lockCode').select(); document.execCommand('copy'); } $('#lockCopy').textContent = 'Copied ✓'; };
+    const send = async body => { const b = $('#lockForm button[type=submit]'); b.disabled = true; $('#authErr').textContent = ''; try { const x = await api('POST', '/api/licence', body); if (!x.why) return location.reload(); if (x.why !== l.why) return showLock(x); $('#authErr').textContent = x.why === 'late' ? 'Still no answer. Check the internet connection.' : 'Still blocked.'; } catch (e) { const n = await api('GET', '/api/licence').catch(() => null); if (n && n.code !== l.code) return showLock(n); $('#authErr').textContent = e.message; } b.disabled = false; };
+    $('#lockForm').onsubmit = e => { e.preventDefault(); send(l.why === 'late' ? {} : { key: $('#lockKey').value }); }; if ($('#lockAgain')) $('#lockAgain').onclick = () => send({});
+  }
   function showAuth(mode, msg) {
     document.body.classList.add('locked'); setBig(false);
     const a = $('#auth'); a.hidden = false;
@@ -5334,7 +5389,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
       : f('aCur', 'Temporary password', 'password', 'current-password', 'autofocus') + f('aPass', 'New password (8+ characters, letters and numbers)', 'password', 'new-password', 'minlength="8"') + f('aPass2', 'Repeat new password', 'password', 'new-password');
     a.innerHTML = `<form class="authbox" id="authForm"><div class="brand">${BRAND}</div><h2>${T[0]}</h2><p class="sub">${T[1]}</p>${fields}
       <div class="err" id="authErr">${esc(msg || '')}</div><button class="btn primary" type="submit">${T[2]}</button>
-      ${mode === 'change' ? '<button type="button" class="btn" id="authOut">Sign out</button>' : ''}${mode === 'login' && canRecover ? '<button type="button" class="btn" id="authForgot">Forgot password?</button>' : ''}${mode === 'recover' ? '<button type="button" class="btn" id="authBack">Back</button>' : ''}${mode === 'setup' && DESK ? '<p class="sub" style="margin:16px 0 0">Do other computers here have the results already?</p><button type="button" class="btn" id="authJoin">Connect to the main computer</button>' : ''}<div id="authOld"></div></form>`;
+      ${mode === 'change' ? '<button type="button" class="btn" id="authOut">Sign out</button>' : ''}${mode === 'login' && canRecover ? '<button type="button" class="btn" id="authForgot">Forgot password?</button>' : ''}${mode === 'recover' ? '<button type="button" class="btn" id="authBack">Back</button>' : ''}${mode === 'setup' && DESK ? '<p class="sub" style="margin:16px 0 0">Do other computers here have the results already?</p><button type="button" class="btn" id="authJoin">Connect to the main computer</button>' : ''}<div id="authOld"></div>${DESK && ['login', 'setup'].includes(mode) ? '<p class="sub" style="margin:14px 0 0;font-size:12px">For safety, each sign-in is recorded for the owner: computer name, username, IP address and approximate place. Never students or marks.</p>' : ''}</form>`;
     if ($('#authJoin')) $('#authJoin').onclick = () => { a.innerHTML = `<div class="authbox"><div class="brand">${BRAND}</div><div id="authSync"></div><button type="button" class="btn" id="authBack">Back</button></div>`; $('#authBack').onclick = () => showAuth('setup'); syncSetup(); };
     a.querySelectorAll('.pw button').forEach(b => { b.onclick = () => { const i = b.previousElementSibling, s = i.type === 'password'; i.type = s ? 'text' : 'password'; b.setAttribute('aria-pressed', s); b.setAttribute('aria-label', s ? 'Hide password' : 'Show password'); i.focus(); }; });
     if ($('#authForgot')) $('#authForgot').onclick = () => showAuth('recover');
@@ -5357,7 +5412,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
         else { await api('POST', '/api/me/password', { current: $('#aCur').value, password: $('#aPass').value }); me.mustChange = false; }
         if (me.mustChange) return showAuth('change');
         await enter();
-      } catch (x) { err(x.message); btn.disabled = false; }
+      } catch (x) { if (x.status === 423) return; err(x.message); btn.disabled = false; }
     };
   }
   async function boot() {
@@ -5365,6 +5420,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     watermark(); splash();
     try {
       const st = await api('GET', '/api/status');
+      if (st.locked) return showLock(st.locked);
       me = st.user || null; canRecover = !!st.recovery;
       if (!me) return showAuth(st.setupNeeded ? 'setup' : 'login');
       if (me.mustChange) return showAuth('change');
