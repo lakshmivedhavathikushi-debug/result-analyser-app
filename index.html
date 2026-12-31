@@ -4071,6 +4071,15 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     return out;
   }
 
+  // ---------- passwords that are guessed first: a common word with a few numbers around it, the username, or the same signs again and again ----------
+  const COMMON = 'password passwd passcode admin administrator welcome qwerty qwertyuiop qwertyui asdfgh asdfghjkl zxcvbnm letmein iloveyou login secret changeme default user guest test tester testing demo hello india bharat bangalore bengaluru karnataka mysore rvim rvce rvitm rvinstitute rvcollege college institute institution university management mba student students teacher faculty professor principal director hod exam exams examcell examination result results analyser analyzer resultanalyser resultanalyzer resultanalysis monkey dragon sunshine princess football cricket master superman krishna ganesh ganesha lakshmi sairam shiva jesus abc abcd abcde abcdef'.split(' ');
+  function weakPassword(p, ...own) {   // own: username, name. Gives what is wrong, or null
+    const plain = s => String(s || '').toLowerCase().replace(/@/g, 'a').replace(/\$/g, 's').replace(/0/g, 'o').replace(/[^a-z]/g, ''), low = String(p).toLowerCase(), core = low.replace(/^[^a-z@$]+|[^a-z@$]+$/g, '');
+    if (core.length < 3 || COMMON.includes(plain(core)) || COMMON.includes(core.replace(/[^a-z]/g, '')) || new Set(low).size < 5) return 'This password is too easy to guess. Use a longer one, such as three words and a number.';
+    for (const o of own) for (const w of [String(o || '').toLowerCase()].concat(String(o || '').toLowerCase().split(/[^a-z0-9]+/))) if (w.length > 2 && plain(core) === plain(w)) return 'The password must not be the name or username.';
+    return null;
+  }
+
   // ---------- the numbers that can be changed: [lowest, highest, whole number]. The defaults are in src/analysis.js ----------
   const RULES = { ciaMax: [1, 1000], seeMax: [1, 1000], ciaMinPct: [0, 100], seeMinPct: [0, 100], commonPct: [0, 100], slowPct: [0, 100], advPct: [0, 100], borderline: [0, 100],
     attTarget: [0, 100], attL1: [0, 100], attL2: [0, 100], attL3: [0, 100], attCiaW: [0, 100], attGoal: [0, 3], passNssr: [0, 1, 1], passPart: [0, 1, 1], mainCr: [0, 50], subNssr: [0, 1, 1], gpStep: [0.1, 1], sgpaFile: [0, 1, 1],
@@ -4078,6 +4087,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     hsPass: [0, 100], hsAvg: [0, 100], hlPass: [0, 100], hlAvg: [0, 100], hFlags: [1, 6], hSd: [0, 100], hSkew: [-5, 5], hGap: [0, 100], hR: [-1, 1], hRn: [3, 1000], hRavg: [0, 100], riskCia: [0, 100], riskN: [1, 50], riskNf: [1, 50], starMin: [1, 1000] };
   // the formulas (text; what they do is in src/analysis.js). They are never run here, only kept
   const CODES = ['passPct', 'result', 'gp', 'cp', 'sgpa', 'grade', 'pct', 'class', 'subject', 'gap', 'pi', 'health', 'level', 'risk', 'grace', 'attLevel', 'direct', 'met', 'rank', 'cgpa', 'finalPct'].map(k => 'f_' + k);
+  const TOOK = { ppt: 'ppt-downloaded', excel: 'excel-downloaded', backup: 'backup-downloaded' };   // for the activity log: these files leave the protection of the software
   const ruleOk = (k, v) => !!RULES[k] && typeof v === 'number' && v >= RULES[k][0] && v <= RULES[k][1] && (!RULES[k][2] || Number.isInteger(v));
   const cleanRules = b => { const out = {}; for (const k in RULES) if (b[k] != null && b[k] !== '') { if (!ruleOk(k, +b[k])) throw new HttpError(400, 'One of the settings is not a possible value, so nothing was changed.'); out[k] = +b[k]; }
     for (const k of CODES) if (b[k] != null && b[k] !== '') { if (typeof b[k] !== 'string' || b[k].length > 3000) throw new HttpError(400, 'One of the formulas cannot be kept, so nothing was changed.'); out[k] = b[k]; } return out; };
@@ -4245,7 +4255,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
       const out = await r.handler(params, body || {}); return out == null ? { ok: true } : out;
     };
   }
-  return { HttpError, cleanText, now, routes, logoRoutes, caller, RULES, CODES, ruleOk, cleanRules };
+  return { HttpError, cleanText, now, routes, logoRoutes, caller, RULES, CODES, ruleOk, cleanRules, weakPassword, TOOK };
 });
 /* Stand-in for server/server.js when the app runs as a plain web page (GitHub Pages).
  * It answers the app's fetch('/api/...') calls inside the browser.
@@ -4593,7 +4603,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     const rows = (t.view || t.rows).map(r => Object.fromEntries(t.cols.filter(c => !c.noExport).map(c => [c.label, c.xv ? c.xv(r) : c.get ? c.get(r) : r[c.key]])));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), (t.opts.sheet || 'Data').slice(0, 31));
-    XLSX.writeFile(wb, `${fileStem()} - ${t.opts.sheet || id}.xlsx`);
+    XLSX.writeFile(wb, `${fileStem()} - ${t.opts.sheet || id}.xlsx`); took('excel', `${fileStem()} - ${t.opts.sheet || id} (one table)`);
   }
   function fileStem() {
     const m = R && R.meta || {}, cur = resultList.find(r => r.id === currentId);
@@ -5093,7 +5103,37 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
 
   // ---------- backup: one file with everything (results, waiting lists, subject names, faculty, rules) that can be uploaded again ----------
   const BACKUP = 'result-analyzer-backup';
-  async function downloadBackup() {
+  /* A backup is locked with a password: AES-256-GCM; the key comes from the password with PBKDF2-SHA-256, 600 000 rounds, so guessing is slow.
+   * Without the password nobody can open the file. Files made before this are still read. */
+  const LOCKED = 'result-analyzer-backup-locked', ROUNDS = 600000, b64 = b => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.slice(f.result.indexOf(',') + 1)); f.onerror = () => no(f.error); f.readAsDataURL(new Blob([b])); }), unb64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+  const canLock = () => !!(window.crypto && crypto.subtle);
+  async function backupKey(pass, salt, rounds) { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass.normalize('NFKC')), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); }
+  const seal = createdAt => new TextEncoder().encode(LOCKED + '|1|' + createdAt);   // a changed date is noticed too
+  async function lockBackup(out, pass) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: seal(out.createdAt) }, await backupKey(pass, salt, ROUNDS), new TextEncoder().encode(JSON.stringify(out)));
+    return { app: LOCKED, version: 1, createdAt: out.createdAt, note: 'Locked with a password. Open it in Result Analyser: Restore from backup.', rounds: ROUNDS, salt: await b64(salt), iv: await b64(iv), data: await b64(data) };
+  }
+  async function unlockBackup(b, pass) {   // null: wrong password, or the file was changed
+    const key = await backupKey(pass, unb64(b.salt), b.rounds); try { return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(b.iv), additionalData: seal(b.createdAt) }, key, unb64(b.data)))); } catch (e) { return null; }
+  }
+  const PASSBOX = (id, label, ac) => `<label for="${id}">${label}</label><input type="password" id="${id}" autocomplete="${ac}" required maxlength="200">`;
+  function askNewBackup() {
+    if (!canLock()) return openInfo('This backup cannot be locked here', '<p>The browser can lock files only on this computer (http://localhost) or over https. Open the software there and download the backup again.</p>');
+    openInfo('Lock this backup', `<form id="buForm" class="pwform"><p class="sub">The file has every student’s marks, so it is locked with a password that you choose now. <b>Write the password down.</b> Nobody can open the file without it, and nobody can look it up for you.</p>
+      ${PASSBOX('buPass', 'Password for this file (at least 10 characters, letters and numbers)', 'new-password')}${PASSBOX('buPass2', 'Repeat the password', 'new-password')}<div class="err" id="buErr" aria-live="polite"></div>
+      <div class="pvact"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Lock and download</button></div></form>`); $('#buPass').focus();
+    $('#buForm').onsubmit = async e => {
+      e.preventDefault(); const p = $('#buPass').value, err = t => { $('#buErr').textContent = t; };
+      if (p.length < 10 || !/[A-Za-z]/.test(p) || !/\d/.test(p)) return err('Use at least 10 characters, with letters and numbers.'); if (new Set(p.toLowerCase()).size < 5 || /^[^a-z]*(passw(or)?d|admin|welcome|qwerty\w*|result\w*|rvim)[^a-z]*$/i.test(p)) return err('This password is too easy to guess.'); if (p !== $('#buPass2').value) return err('The two passwords are not the same.');
+      const b = e.target.querySelector('[type=submit]'); b.disabled = true; b.textContent = 'Locking…'; try { await downloadBackup(p); $('#modal').classList.remove('on'); $('#modalBox').innerHTML = ''; } catch (x) { if ($('#buErr')) { err(x.message); b.disabled = false; b.textContent = 'Lock and download'; } else showErr(x); }
+    };
+  }
+  const askOldBackup = (name, b) => new Promise(done => {   // closing the box leaves everything as it is
+    openInfo('This backup is locked', `<form id="buForm" class="pwform"><p class="sub">${esc(name)}</p>${PASSBOX('buPass', 'Password of this file', 'off')}<div class="err" id="buErr" aria-live="polite"></div><div class="pvact"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" type="submit">Open the backup</button></div></form>`); $('#buPass').focus();
+    $('#buForm').onsubmit = async e => { e.preventDefault(); const s = e.target.querySelector('[type=submit]'); s.disabled = true; $('#buErr').textContent = ''; let x = null; try { x = await unlockBackup(b, $('#buPass').value); } catch (y) { console.error(y); } if (x) { $('#modal').classList.remove('on'); $('#modalBox').innerHTML = ''; return done(x); } if ($('#buErr')) { $('#buErr').textContent = 'The password is wrong, or the file is damaged.'; s.disabled = false; $('#buPass').select(); } };
+  });
+  const took = (what, title) => { if (!me.local && !me.demo) api('POST', '/api/took', { what, title: title || '' }).catch(console.error); };   // the activity log: who downloaded what
+  async function downloadBackup(pass) {
     toast('Preparing the backup…');
     await draftQueue;
     const [list, subjects, rl, lists, draft, lg] = await Promise.all(['/api/results', '/api/subjects', '/api/rules', '/api/lists', '/api/draft', '/api/logos'].map(u => api('GET', u)));
@@ -5102,14 +5142,18 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     if (!results.length && !lists.length && !draft.dataset && !Object.keys(subjects).length && !Object.keys(lg).some(k => k.startsWith('l|'))) { toast('There is nothing to back up yet.', 'warn'); return; }
     const out = { app: BACKUP, version: 1, createdAt: new Date().toISOString(), results, lists, subjects, rules: rl, logos: lg, draft: draft.dataset ? { dataset: draft.dataset, lists: draft.lists } : undefined };
     const d = new Date(), p2 = n => String(n).padStart(2, '0'), a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(await lockBackup(out, pass))], { type: 'application/json' }));
     a.download = `Result Analyzer backup ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}${p2(d.getMinutes())}.json`;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    toast(`Backup downloaded: ${results.length} result set${results.length === 1 ? '' : 's'}, with sections, names, faculty and rules. Keep it somewhere safe – it contains student marks.`);
+    toast(`Backup downloaded: ${results.length} result set${results.length === 1 ? '' : 's'}, with sections, names, faculty and rules. It is locked: keep the password safe.`); took('backup', `${results.length} result set${results.length === 1 ? '' : 's'}, locked`);
   }
   // adds what is in the backup; nothing already here is deleted or replaced
   async function restoreBackup(file) {
     let b; try { b = JSON.parse(await file.text()); } catch (e) { b = null; }
+    if (b && b.app === LOCKED) {
+      if (b.version > 1) throw new Error(`${file.name} was made by a newer version of this app. Update it, then try again.`); if (![b.salt, b.iv, b.data, b.createdAt].every(x => typeof x === 'string') || !(b.rounds >= 1e5 && b.rounds <= 5e6)) throw new Error(`${file.name} is damaged.`);
+      if (!canLock()) throw new Error('A locked backup can be opened only on this computer (http://localhost) or over https.'); b = await askOldBackup(file.name, b);
+    }
     if (!b || b.app !== BACKUP || !Array.isArray(b.results)) throw new Error(`${file.name} is not a Result Analyzer backup file.`);
     if (b.version > 1) throw new Error(`${file.name} was made by a newer version of this app. Reload the page to update it, then try again.`);
     toast('Restoring the backup…');
@@ -5142,7 +5186,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     toast(`Backup restored: ${added} result set${added === 1 ? '' : 's'} added${already ? `, ${already} already here` : ''}.${Object.keys(fillIn).length ? ' Subject names and faculty filled in.' : ''}`);
   }
   const backupCard = () => (canEdit() ? `<div class="card" style="margin-top:16px"><div class="cardh"><h3>Backup</h3><span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-backup>Download backup</button><button class="btn" data-restore>Restore from backup</button></span></div>
-      <p class="sub" style="margin:4px 0 0">One file with every result set, section list, subject name, faculty name, rule and logo. If the history is ever cleared, upload this file to bring everything back. It contains student marks, so keep it private.</p></div>` : '');
+      <p class="sub" style="margin:4px 0 0">One file with every result set, section list, subject name, faculty name, rule and logo. If the history is ever cleared, upload this file to bring everything back. It is locked with a password that you choose.</p></div>` : '');
 
   // ---------- recycle bin and backups (the installed software) ----------
   let binList = [], backupList = [], backupOpen = null;
@@ -7615,14 +7659,14 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     const rep = {}, bytes = await deckBytes(target, rep), d = E.details(edits), open = !d.meeting || !d.from || !d.to || Object.values(d.val).some(v => v == null) || d.batches.some((b, i) => b.scripts == null || b.third == null || (i && b.n == null));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }));
     a.download = fileStem().replace('Result Analysis', 'Examination Board PPT') + (target === 'mac' ? ' - Mac (Keynote)' : ' - Windows (PowerPoint)') + '.pptx';
-    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    document.body.appendChild(a); a.click(); took('ppt', fileStem()); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     if (rep.missed.length) toast(`Presentation downloaded, but ${missedText(rep.missed.length)}`, 'warn');
     else toast(open ? 'Presentation downloaded. The parts marked yellow still need your numbers (View PPT → Fill in details).' : 'Presentation downloaded.');
   }
   function exportAll(target) {
     if (!R) return alert('Upload a result file first.');
     const sheets = makeBook(), missed = made.missX;
-    RAXlsx.download(sheets, fileStem() + (target === 'mac' ? ' - Mac (Numbers)' : ' - Windows (Excel)') + '.xlsx', { mac: target === 'mac', logo: excelLogo() });
+    RAXlsx.download(sheets, fileStem() + (target === 'mac' ? ' - Mac (Numbers)' : ' - Windows (Excel)') + '.xlsx', { mac: target === 'mac', logo: excelLogo() }); took('excel', fileStem());
     const gaps = R.issues.filter(i => i.kind === 'profile');
     if (missed.length) toast(`Workbook downloaded, but ${missedText(missed.length)}`, 'warn');
     else if (gaps.length) toast(`Workbook downloaded. Some student details are missing (${gaps.map(i => ({ section: 'section', seat: 'seat type', gender: 'gender', ug: 'UG course' }[i.field])).join(', ')}) – they show as “Not given”. See the Data notes sheet.`, 'warn');
@@ -7663,7 +7707,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     }
     const fm = e.target.closest('[data-facmode]');
     if (fm) { const [c, k] = fm.dataset.facmode.split('|'); (ui.facMode = ui.facMode || {})[c] = k; redrawFac(c); return; }
-    if (e.target.closest('[data-backup]')) { downloadBackup().catch(showErr); return; }
+    if (e.target.closest('[data-backup]')) { askNewBackup(); return; }
     if (e.target.closest('[data-restore]')) { $('#file').click(); return; }
     const dw = e.target.closest('[data-dropwait]');
     if (dw) { const l = waiting[+dw.dataset.dropwait]; if (l && confirm(`Remove “${l.name}” from the waiting lists?`)) saveWaiting(waiting.filter(x => x !== l)).then(render).catch(showErr); return; }
