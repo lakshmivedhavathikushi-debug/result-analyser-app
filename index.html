@@ -580,6 +580,29 @@ html .pslide tbody tr:hover,html .xl tbody tr:hover{background:none!important}
 @media (max-width:900px){.pods3,.pods3.n2{grid-template-columns:1fr}.pods3.n3 .pod:nth-child(n){order:0}.pod.r1{padding:20px}.fin .rh-kpi div:nth-child(odd){border-left:0;padding-left:24px}.fin .rh-kpi div:nth-child(n+3){border-top:1px solid var(--border)}}
 .fcb s{text-decoration:none}@media (max-width:520px){.fcols.axis .fcb s{display:none}.fcg{padding:0 3px;gap:2px}.fcb b{font-size:9.5px}.fcols.axis{padding-left:24px}.fcx b{font-size:11px}.fcx small{font-size:10.5px}}
 @media print{.pod.r1{color:#111;--text:#111;--text-2:#444;--border:#ddd;--ring-bg:#e6e6e6}.pod,.fcb,.pods i,.pods u,.podn{-webkit-print-color-adjust:exact;print-color-adjust:exact}.pod,.fcols,.star1{break-inside:avoid}.pods3{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* ===== the menu: big tiles with the name under the picture, in the colours of the theme ===== */
+html nav.side,html[data-theme=light] nav.side{--rail:var(--surface-solid);--rail-edge:transparent;--rail-clear:none;--rail-fill:var(--surface-solid);--rail-ink:var(--text-2);--rail-hi:var(--text);--rail-ln:var(--border);border-radius:24px;box-shadow:0 1px 2px rgba(6,35,29,.06),0 14px 34px rgba(6,35,29,.14)}
+nav.side a{font-weight:550}html nav.side a.on,html nav.side a.on:hover{color:var(--btn-ink);background:var(--btn)}html nav.side a.on .cnt{background:color-mix(in srgb,currentColor 18%,transparent)}
+.dt{display:none}.dg,.dw,.dl{display:contents}.dl>b,nav.side .dl .by,nav.side .dl .safe{display:none}
+
+@media screen and (max-width:820px){html nav.side,html[data-nav=open] nav.side{border-radius:22px}}
+.aes{display:none}
+/* the menu on a computer: big tiles with the name under the picture; a tile with more pages opens a small list beside it */
+@media screen and (min-width:821px){
+main{padding-left:132px}header.top,#syncLine,#guardBar{margin-left:132px}#webNotice{padding-left:132px!important}
+html nav.side,html nav.side:hover,html nav.side:has(:focus-visible){left:16px;top:50%;bottom:auto;translate:0 -50%;width:92px;padding:7px;gap:3px;overflow:visible;transition:none}
+nav.side .logo{height:60px;justify-content:center;margin:0}nav.side .logo .nm{display:none}nav.side .logo .em{width:46px}nav.side .logo .rv{height:46px}nav.side .logo .own{width:46px;height:46px}
+.dg{display:block;position:relative}.dl>b,nav.side .dl .by,nav.side .dl .safe{display:block}html nav.side .dt{display:grid;justify-items:center;align-content:center;gap:5px;width:100%;height:clamp(40px,calc((100vh - 130px)/9),62px);padding:0;border:0;border-radius:17px;background:none;color:var(--text-2);font:600 12px/1 "Inter",-apple-system,"Segoe UI",Arial,sans-serif;cursor:pointer;transition:background .2s,color .2s}
+html nav.side .dt svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+html nav.side .dt:hover,.dg.open>.dt{background:var(--surface-2);color:var(--text)}html nav.side .dt.on,html nav.side .dt.on:hover{background:var(--btn);color:var(--btn-ink)}
+.dw{display:block;position:absolute;z-index:2;left:100%;top:-7px;padding-left:16px;visibility:hidden;opacity:0;translate:-6px 0;transition:opacity .15s,translate .15s,visibility .15s}.dg.up .dw{top:auto;bottom:-7px}.dg.open .dw{visibility:visible;opacity:1;translate:none}
+.dw.one{display:none}
+.aes{display:grid;justify-items:center;gap:4px;margin-top:4px;padding:9px 0 6px;border-top:1px solid var(--border);color:var(--good-ink);font-size:10.5px;font-weight:600;line-height:1.25;text-align:center}.aes svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}html nav.side:has(.aes) .dt{height:clamp(33px,calc((100vh - 200px)/9),62px)}
+.dl{display:grid;gap:2px;width:272px;padding:10px;border-radius:24px;background:var(--surface-solid);box-shadow:0 2px 4px rgba(6,35,29,.08),0 18px 44px rgba(6,35,29,.2)}
+.dl>b{padding:6px 12px 8px;font-size:16px;font-weight:650;letter-spacing:-.01em;color:var(--text)}
+html nav.side .dl a{height:42px;border-radius:14px;padding:0 12px;font-size:14px}html nav.side .dl a:not(.on):hover{background:var(--surface-2)}nav.side .dl :is(.lb,.cnt,.safe em){opacity:1}
+nav.side .dl .by{opacity:1;height:auto;padding:9px 12px 4px;margin-top:5px;border-top:1px solid var(--border);text-align:left;font-size:12px;line-height:1.4}nav.side .dl .safe{padding:2px 12px 0;height:22px;font-size:11px}
+}
 </style>
 <style>#btnUser{display:none!important}</style>
 <style>#webNotice{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 26px 9px 106px;font-size:13px;background:var(--accent-soft);border-bottom:1px solid var(--border)}#webNotice .btn:first-of-type{margin-left:auto}.setup{line-height:1.6;padding-left:22px}.setup li{margin:7px 0}#setupLink{text-decoration:none;display:inline-block}@media (max-width:820px){#webNotice{padding:9px 14px}#webInstall{display:none}}@media print{#webNotice{display:none}}</style>
@@ -4725,6 +4748,14 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
       d.classList.add('go'); setTimeout(() => d.remove(), 850);
     }, Math.max(0, splashAt + 800 - Date.now()));
   }
+  // the menu: a tile opens its page at once, or a small list beside it when it holds more pages. On a phone every page is a button in one row
+  const DOCK = [['Home', 'overview', ['overview']], ['Upload', 'upload', ['upload']], ['Results', 'results', ['results', 'compare']], ['Analysis', 'insights', ['insights', 'subjects', 'ciasee']], ['Students', 'students', ['students', 'passed', 'failed', 'toppers', 'groups']],
+    ['PPT', 'pptview', ['pptview']], ['Excel', 'xlview', ['xlview']], ['Reports', 'report', ['exam', 'faculty', 'report']], ['Setup', 'master', null]];   // null = every page not named before
+  let dockOpen = '', dockBy = '', dockTimer = null;
+  function openDock(name, by) {
+    clearTimeout(dockTimer); dockOpen = name; dockBy = name ? by : '';
+    document.querySelectorAll('#nav .dg').forEach(g => { const on = g.dataset.dock === name; g.classList.toggle('open', on); const b = g.querySelector('.dt'); if (b.hasAttribute('aria-expanded')) b.setAttribute('aria-expanded', on); });
+  }
   function renderNav() {
     const c = { results: resultList.length };
     if (R) {
@@ -4733,19 +4764,16 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
       c.check = R.issues.length ? R.issues.length + ' ⚠' : '✓';
     }
     if (pending) c.upload = '1 new'; if (syncNow && syncNow.clashes) c.sync = syncNow.clashes;
-    ruleBadge(); const nav = $('#nav'), was = nav.querySelector('.mk'), from = was ? was.offsetTop : null, scroll = nav.scrollTop;
-    nav.style.setProperty('--rows', views().filter(v => typeof v !== 'string').length + (DESK ? 2 : 1));
-    nav.innerHTML = `<div class="logo"><span class="em">${plain() ? MARK : ownLogo() ? ownImg(ownLogo(), 'light', 'on-light') + ownImg(ownLogo(), 'dark', 'on-dark') : BRANDW}</span><span class="nm">${plain() ? '<b>Result Analyser</b>' : '<b>RV Institute of<br>Management</b><small>RESULT ANALYSER</small>'}</span></div><span class="mk"></span>` + views().map(v => typeof v === 'string' ? `<div class="navh">${esc(v.slice(1))}</div>` :
-      `<a href="#" class="${view === v[0] ? 'on' : ''}" ${view === v[0] ? 'aria-current="page"' : ''} data-view="${v[0]}">${icon(v[0])}<span class="lb">${esc(v[1])}</span>${c[v[0]] != null ? `<span class="cnt">${c[v[0]]}</span>` : ''}</a>`).join('')
-      + `<button type="button" class="pin" data-pin>${icon('pin')}<span class="lb">${document.documentElement.dataset.nav === 'open' ? 'Collapse menu' : 'Keep menu open'}</span></button>${SAFE && `<div class="safe">${SAFE}</div>`}<div class="by">${MADE_BY}</div>`;
-    nav.scrollTop = scroll; if (window.innerWidth > 820) nav.scrollLeft = 0;   // the phone menu scrolls sideways, the desktop one must not
+    ruleBadge(); const nav = $('#nav'), pages = views().filter(v => typeof v !== 'string'), named = DOCK.flatMap(d => d[2] || []), hadFocus = nav.contains(document.activeElement) && document.activeElement.closest('.dg');
+    const link = v => `<a href="#" class="${view === v[0] ? 'on' : ''}" ${view === v[0] ? 'aria-current="page"' : ''} data-view="${v[0]}">${icon(v[0])}<span class="lb">${esc(v[1])}</span>${c[v[0]] != null ? `<span class="cnt">${c[v[0]]}</span>` : ''}</a>`;
+    nav.innerHTML = `<div class="logo"><span class="em">${plain() ? MARK : ownLogo() ? ownImg(ownLogo(), 'light', 'on-light') + ownImg(ownLogo(), 'dark', 'on-dark') : BRANDW}</span></div>` + DOCK.map(([name, pic, ids], i) => {
+      const list = pages.filter(v => (ids ? ids.includes(v[0]) : !named.includes(v[0]))), on = list.some(v => v[0] === view), one = ids && ids.length === 1; if (!list.length) return '';   // a viewer cannot upload
+      return `<div class="dg${i > 5 ? ' up' : ''}${dockOpen === name ? ' open' : ''}" data-dock="${name}"><button type="button" class="dt${on ? ' on' : ''}" ${one ? `data-view="${ids[0]}"${on ? ' aria-current="page"' : ''}` : `aria-haspopup="true" aria-expanded="${dockOpen === name}"`}>${icon(pic)}<span>${name}</span></button>`
+        + `<div class="dw${one ? ' one' : ''}"><div class="dl"><b>${name}</b>${list.map(link).join('')}${ids ? '' : `<div class="by">${MADE_BY}</div>${SAFE && `<div class="safe">${SAFE}</div>`}`}</div></div></div>`;
+    }).join('') + (SAFE && '<div class="aes" title="Protected with 256-bit AES Encryption: saved results, names and logins. Downloaded PPT, Excel and backup files are not."><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2.5"/></svg><span>AES-256<br>Encrypted</span></div>');
+    if (hadFocus) { const b = nav.querySelector(`[data-dock="${hadFocus.dataset.dock}"] .dt`); if (b) b.focus({ preventScroll: true }); }
     const cur = nav.querySelector('a.on');
     if (cur && nav.scrollWidth > nav.clientWidth + 4) nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;   // phone: keep the current page in view
-    const on = nav.querySelector('a.on'), mk = nav.querySelector('.mk');
-    if (on) {
-      mk.style.top = on.offsetTop + 'px'; mk.style.height = on.offsetHeight + 'px';
-      if (from != null && from !== on.offsetTop && !STILL.matches && mk.animate) mk.animate([{ transform: `translateY(${from - on.offsetTop}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.3,1.25,.5,1)' });
-    } else mk.style.display = 'none';
     const m = R && R.meta || {};
     $('#meta').textContent = R ? [m.institution, m.program, m.semester && 'Semester ' + m.semester, m.examType, m.examYear].filter(Boolean).join(' · ') + `  ·  ${R.students.length} students` : '';
   }
@@ -7679,6 +7707,10 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     row.outerHTML = facRow(c, canEdit() ? '' : 'disabled');
     const el = document.querySelector(focus ? `[data-fac="${c}|${focus}"]` : `[data-frow="${c}"] [data-fac]`); if (el) el.focus();
   }
+  $('#nav').addEventListener('pointerover', e => { const g = e.pointerType === 'mouse' && e.target.closest('.dg'); if (!g) return; if (g.querySelector('.dw.one')) { if (dockOpen) openDock(''); } else if (dockOpen !== g.dataset.dock) openDock(g.dataset.dock, 'mouse'); else clearTimeout(dockTimer); });
+  $('#nav').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && dockOpen) { clearTimeout(dockTimer); dockTimer = setTimeout(openDock, 220, ''); } });
+  $('#nav').addEventListener('focusout', e => { if (dockOpen && e.relatedTarget && !$('#nav').contains(e.relatedTarget)) openDock(''); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && dockOpen) { const b = document.querySelector('#nav .dg.open .dt'); openDock(''); if (b) b.focus(); } });
   document.addEventListener('click', e => {
     if (e.target.closest('[data-print]')) { window.print(); return; }
     if (e.target.closest('[data-dlwb]')) { openDownloads(); return; }
@@ -7701,10 +7733,9 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
       exportDeck(target).catch(showErr).finally(() => all.forEach(b => { b.disabled = false; }));
       return;
     }
-    if (e.target.closest('[data-pin]')) {
-      const open = document.documentElement.dataset.nav !== 'open';
-      document.documentElement.dataset.nav = open ? 'open' : ''; localStorage.setItem('ra.nav', open ? 'open' : ''); renderNav(); return;
-    }
+    const tile = e.target.closest('#nav .dt');
+    if (tile && !tile.dataset.view) { const n = tile.parentNode.dataset.dock; openDock(dockOpen === n && dockBy === 'click' ? '' : n, 'click'); return; }
+    if (dockOpen && (!e.target.closest('#nav') || e.target.closest('#nav [data-view]'))) openDock('');
     const fm = e.target.closest('[data-facmode]');
     if (fm) { const [c, k] = fm.dataset.facmode.split('|'); (ui.facMode = ui.facMode || {})[c] = k; redrawFac(c); return; }
     if (e.target.closest('[data-backup]')) { askNewBackup(); return; }
@@ -7808,7 +7839,6 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
   $('#btnUser').onclick = openAccount;
   function applyTheme(t) { document.documentElement.dataset.theme = t; $('#btnTheme').textContent = t === 'light' ? '☾ Dark' : '☀ Light'; $('#btnTheme').title = 'Switch to ' + (t === 'light' ? 'dark' : 'light') + ' theme'; }
   window.addEventListener('beforeunload', e => { closeBox(); if (draftJobs || draftFailed || editBusy || editQueue) { e.preventDefault(); e.returnValue = ''; } });   // still being stored
-  if (localStorage.getItem('ra.nav') === 'open') document.documentElement.dataset.nav = 'open';
   RATheme.apply(localStorage.getItem('ra.color'));
   applyTheme(localStorage.getItem('ra.look') === 'dark' ? 'dark' : 'light');
   $('#btnTheme').onclick = () => { const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; localStorage.setItem('ra.look', t); applyTheme(t); };
