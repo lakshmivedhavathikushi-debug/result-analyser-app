@@ -432,7 +432,7 @@ main.enter .ticks i.f{animation:rise .3s backwards;animation-delay:calc(.3s + va
 /* the round RVIM emblem (the left square of the logo picture, without the words), big and faint behind every page; it takes the text colour of the theme and is not printed */
 body{isolation:isolate}#wmark{position:fixed;z-index:-1;pointer-events:none;top:50%;left:calc(50% + 42px);transform:translate(-48%,-50%);width:min(600px,59vh,calc(67vw - 100px));aspect-ratio:1;background:var(--text);opacity:.075;-webkit-mask:0 0/auto 100% no-repeat;mask:0 0/auto 100% no-repeat}
 html[data-theme=light] #wmark{opacity:.065}body.locked #wmark{left:50%}@media (max-width:900px){#wmark{left:50%;width:min(63vw,59vh)}}@media print{#wmark{display:none}}
-#splash{position:fixed;inset:0;z-index:200;pointer-events:none;display:grid;place-items:center;background:radial-gradient(circle,#0d3d32,#031310);color:#fff;-webkit-mask:radial-gradient(circle at 0 0,transparent var(--r),#000 calc(var(--r) + 1px));mask:radial-gradient(circle at 0 0,transparent var(--r),#000 calc(var(--r) + 1px));}#splash.go,#stars.go{animation:hole .8s cubic-bezier(.6,0,.3,1) forwards}body #stars.leave{display:block;position:fixed;inset:0;overflow:hidden;z-index:200;pointer-events:none;background:var(--st-sky);-webkit-mask:radial-gradient(circle at 0 0,transparent var(--r),#000 calc(var(--r) + 1px));mask:radial-gradient(circle at 0 0,transparent var(--r),#000 calc(var(--r) + 1px))}
+#splash{position:fixed;inset:0;z-index:200;pointer-events:none;display:grid;place-items:center;background:radial-gradient(circle,#0d3d32,#031310);color:#fff;-webkit-mask:radial-gradient(circle at 0 0,transparent var(--r),#000 calc(var(--r) + 1px));mask:radial-gradient(circle at 0 0,transparent var(--r),#000 calc(var(--r) + 1px));}#splash.go{animation:hole .8s cubic-bezier(.6,0,.3,1) forwards}#stars.go{animation:skyoff .28s ease-out forwards}@keyframes skyoff{to{opacity:0}}body #stars.leave{display:block;position:fixed;inset:0;overflow:hidden;z-index:200;pointer-events:none;background:var(--st-sky);-webkit-mask:radial-gradient(circle at 0 0,transparent var(--r),#000 calc(var(--r) + 1px));mask:radial-gradient(circle at 0 0,transparent var(--r),#000 calc(var(--r) + 1px))}
 #splash div{display:flex;flex-direction:column;align-items:center;animation:rise .4s}#splash .rv{width:min(620px,80vw);height:auto}
 #splash b{margin-top:34px;font-size:clamp(15px,2vw,22px);font-weight:600;letter-spacing:.32em;text-indent:.32em}#splash small{margin-top:12px;font-size:12px;opacity:.4}
 @keyframes hole{to{--r:150vmax}}
@@ -4007,51 +4007,24 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     }
   }
   function tick() { raf = 0; if (!on) return; draw(); if (!still.matches) raf = requestAnimationFrame(tick); }
-  // The sound of it, made here and not from a file: glass breaking, then the pieces sucked away. No notes
-  function crash(ctx, at) {
-    const all = ctx.createGain(), rnd = Math.random, noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), v = noise.getChannelData(0); for (let i = 0; i < v.length; i++) v[i] = rnd() * 2 - 1;
-    all.gain.value = .9; all.connect(ctx.destination);
-    const hiss = (type, f0, f1, Q, t, len, shape, pan) => {   // a piece of noise through a moving filter; shape: [time, loudness] from its start
-      const n = ctx.createBufferSource(), q = ctx.createBiquadFilter(), g = ctx.createGain(), o = ctx.createStereoPanner(); n.buffer = noise; q.type = type; q.Q.value = Q; q.frequency.setValueAtTime(f0, at + t); q.frequency.exponentialRampToValueAtTime(f1, at + t + len); o.pan.value = pan || 0;
-      g.gain.setValueAtTime(.0001, at + t); shape.forEach(([x, y]) => g.gain.exponentialRampToValueAtTime(Math.max(.0001, y), at + t + x)); n.connect(q); q.connect(g); g.connect(o); o.connect(all); n.start(at + t, rnd() * .3); n.stop(at + t + len);
-    };
-    hiss('highpass', 2600, 5200, .7, 0, .16, [[.003, .34], [.035, .1], [.16, .0001]]);   // the crack
-    hiss('bandpass', 900, 500, .9, 0, .07, [[.003, .3], [.07, .0001]]);
-    for (let i = 0; i < 34; i++) { const f = 3200 + rnd() * 7200, t = .008 + Math.pow(rnd(), 1.7) * .24, len = .018 + rnd() * .045; hiss('bandpass', f, f * .96, 22 + rnd() * 18, t, len, [[.002, (.5 + rnd() * .7) * (1 - t * 2.4)], [len, .0001]], rnd() * 1.4 - .5); }   // the splinters
-    hiss('bandpass', 260, 3000, 1.3, .12, .4, [[.1, .06], [.33, .62], [.375, .5], [.4, .0001]], .2);   // sucked in: louder and higher, then cut off
-    hiss('lowpass', 160, 900, 2, .12, .39, [[.12, .05], [.33, .34], [.39, .0001]]);
-  }
-  function sound() { try { const x = new (window.AudioContext || window.webkitAudioContext)(); x.resume(); crash(x, x.currentTime + .01); setTimeout(() => x.close(), 1500); } catch (e) { /* only decoration */ } }
-  window.RASky.crash = crash;
-  // After a correct sign-in: the box shatters into tiny stars, which are sucked into one point of the sky and are gone. Half a second in all
-  function swallow(card) {
-    const TIME = 500, d = window.devicePixelRatio || 1, c = canvas(W * d, H * d), z = c.getContext('2d'), css = getComputedStyle(box), col = css.getPropertyValue('--st-dot').trim(), hot = css.getPropertyValue('--st-hot').trim(), lit = dark(), b = card.getBoundingClientRect(), rnd = Math.random;
-    const mo = night && night.moonAt, [tx, ty] = W > 820 ? [[.62, .2], [.72, .17], [.54, .17]].map(v => [v[0] * W, v[1] * H]).find(([x, y]) => !mo || Math.hypot(x - mo.x, y - mo.y) > H * .27) || [W * .54, H * .17] : [W * .66, Math.max(80, H * .12)], cx = b.x + b.width / 2, cy = b.y + b.height / 2, P = [];
-    const add = (x, y, r) => { const out = Math.atan2(y - cy, x - cx) + (rnd() - .5) * 1.2, far = 14 + rnd() * 46; P.push({ x, y, bx: x + Math.cos(out) * far, by: y + Math.sin(out) * far, r: r || .9 + rnd() * rnd() * 2.6, wait: rnd() * .3, turn: .9 + rnd() * .5, col: rnd() < .14 ? hot : lit && rnd() < .5 ? '#ffffff' : col }); };
+  // After a correct sign-in: the box breaks into small pieces that fly apart, sink a little and fade, without any noise. Under half a second
+  function shatter(card) {
+    const TIME = 450, d = window.devicePixelRatio || 1, c = canvas(W * d, H * d), z = c.getContext('2d'), css = getComputedStyle(box), col = css.getPropertyValue('--st-dot').trim(), hot = css.getPropertyValue('--st-hot').trim(), lit = dark(), b = card.getBoundingClientRect(), rnd = Math.random, cx = b.x + b.width / 2, cy = b.y + b.height / 2, P = [];
+    const add = (x, y, r) => { const out = Math.atan2(y - cy, x - cx) + (rnd() - .5) * 1.2, far = 30 + rnd() * 110; P.push({ x, y, dx: Math.cos(out) * far, dy: Math.sin(out) * far, r: r || .9 + rnd() * rnd() * 2.6, end: .65 + rnd() * .35, col: rnd() < .14 ? hot : lit && rnd() < .5 ? '#ffffff' : col }); };
     const edge = (q, n) => { for (let i = 0; i < n; i++) { const v = rnd() * (q.width + q.height) * 2, w = q.width, h = q.height; add(...(v < w ? [q.x + v, q.y] : v < w + h ? [q.x + w, q.y + v - w] : v < w * 2 + h ? [q.x + v - w - h, q.y + h] : [q.x, q.y + v - w * 2 - h])); } }, fill = (q, n) => { for (let i = 0; i < n; i++) add(q.x + rnd() * q.width, q.y + rnd() * q.height); };
     edge(b, 240); fill(b, 330); card.querySelectorAll('input').forEach(e => edge(e.getBoundingClientRect(), 60)); card.querySelectorAll('.btn.primary').forEach(e => fill(e.getBoundingClientRect(), 130));   // so the stars first still have the shape of the box
     card.querySelectorAll('h2,label,.sub').forEach(e => { const q = document.createRange(); q.selectNodeContents(e); for (const l of q.getClientRects()) fill(l, Math.min(60, l.width / 5)); });
-    z.scale(d, d); c.className = 'galaxy'; box.append(c); card.style.animation = 'none'; card.style.pointerEvents = 'none'; card.style.willChange = 'opacity,transform'; card.querySelectorAll('.err').forEach(e => { e.textContent = ''; }); sound();
-    let over = false, t0 = performance.now(), end; const done = new Promise(r => { end = r; }), glow = lit ? '#ffffff' : hot;
-    const at = (p, t) => {   // first apart, then round and into the point
-      const o = Math.min(1, t / .3), burst = 1 - (1 - o) * (1 - o), x = p.x + (p.bx - p.x) * burst - tx, y = p.y + (p.by - p.y) * burst - ty, q = Math.max(0, Math.min(1, (t - .2 - p.wait * .5) / (.76 - p.wait * .5))), e = q * q * q, a = Math.atan2(y, x) + e * p.turn, r = Math.hypot(x, y) * (1 - e); return [tx + Math.cos(a) * r, ty + Math.sin(a) * r, q];
-    };
+    z.scale(d, d); c.className = 'pieces'; box.append(c); card.style.animation = 'none'; card.style.pointerEvents = 'none'; card.style.willChange = 'opacity,transform'; card.querySelectorAll('.err').forEach(e => { e.textContent = ''; });
+    let over = false, t0 = performance.now(), end; const done = new Promise(r => { end = r; });
     const frame = now => {
-      if (over) return; const t = Math.min(1, (now - t0) / TIME); z.clearRect(0, 0, W, H); card.style.opacity = Math.max(0, 1 - t / .16); card.style.transform = `scale(${(1 + t * .12).toFixed(3)})`;
-      const pull = Math.max(0, (t - .25) / .75), g1 = Math.sin(pull * Math.PI), R = 10 + 80 * g1;
-      if (g1 > .01) { const f = z.createRadialGradient(tx, ty, 0, tx, ty, R); f.addColorStop(0, glow); f.addColorStop(.2, glow + '77'); f.addColorStop(1, glow + '00'); z.globalAlpha = g1 * .85; z.fillStyle = f; z.beginPath(); z.arc(tx, ty, R, 0, 7); z.fill(); }
-      z.lineCap = 'round';
-      for (const p of P) {
-        const [x, y, q] = at(p, t); if (q >= 1) continue; const o = Math.min(1, t / .1);
-        if (q > .25) { const [m, n] = at(p, t - .045); z.globalAlpha = .4; z.strokeStyle = p.col; z.lineWidth = p.r * .7; z.beginPath(); z.moveTo(m, n); z.lineTo(x, y); z.stroke(); }
-        z.globalAlpha = o; star(z, x, y, p.r * (1 - q * .45), p.col);
-      }
+      if (over) return; const t = Math.min(1, (now - t0) / TIME), go = 1 - (1 - t) ** 3; z.clearRect(0, 0, W, H); card.style.opacity = Math.max(0, 1 - t / .18); card.style.transform = `scale(${(1 + t * .06).toFixed(3)})`;
+      for (const p of P) { const left = 1 - t / p.end; if (left <= 0) continue; z.globalAlpha = Math.min(1, t / .08) * Math.min(1, left * 1.6); star(z, p.x + p.dx * go, p.y + p.dy * go + 26 * t * t, p.r, p.col); }
       if (t < 1) requestAnimationFrame(frame); else { z.clearRect(0, 0, W, H); end(); }
     };
     requestAnimationFrame(n => { t0 = n; frame(n); }); setTimeout(end, TIME + 600);   // also when the window is hidden half-way
     return { done, undo() { over = true; c.remove(); for (const k of ['animation', 'pointer-events', 'will-change', 'transform', 'opacity']) card.style.removeProperty(k); } };
   }
-  window.RASky.swallow = swallow;
+  window.RASky.shatter = shatter;
   function check() { const now = document.body.classList.contains('locked') || box.classList.contains('leave'); if (now === on) return; on = now; if (on) { size(); tick(); } else { cancelAnimationFrame(raf); dots = []; cv.width = cv.height = 0; } }
   for (const el of [document.body, box]) new MutationObserver(check).observe(el, { attributes: true, attributeFilter: ['class'] });
   new MutationObserver(() => on && still.matches && draw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -4728,7 +4701,7 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     im.src = 'data:' + (own ? own.light : RADeckAssets.logo.d);
   }
   tabIcon();
-  // opening screen: the big logo stays until the results are loaded (at least 0.8 s). Then it opens from the corner. After a sign-in there is no logo: the sign-in box shatters into stars (stars.js) and the sky itself opens from the corner
+  // opening screen: the big logo stays until the results are loaded (at least 0.8 s). Then it opens from the corner. After a sign-in there is no logo: the sign-in box shatters (stars.js) and the sky fades to the page
   let splashAt = 0;
   function watermark() {   // the big faint logo behind every page
     const w = $('#wmark'); w.hidden = plain(); if (w.hidden) { w.style.webkitMaskImage = w.style.maskImage = ''; return; }
@@ -5590,10 +5563,10 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
   let canRecover = false;
   async function enter() {
     let moved = null, bad = null; if (window.RADesk && isAdmin()) try { moved = await RADesk.bring(); } catch (e) { console.error(e); bad = e; }
-    const card = $('#auth').hidden ? null : $('#auth .authbox'), sky = $('#stars'), fly = card && window.RASky && !STILL.matches && !document.hidden ? RASky.swallow(card) : null;
+    const card = $('#auth').hidden ? null : $('#auth .authbox'), sky = $('#stars'), fly = card && window.RASky && !STILL.matches && !document.hidden ? RASky.shatter(card) : null;
     try { await enterApp(false, fly); } catch (e) { if (fly) fly.undo(); throw e; }   // the box comes back with the message
     splashDone();
-    if (fly) { sky.classList.add('go'); setTimeout(() => { sky.classList.remove('leave', 'go'); fly.undo(); }, 820); }
+    if (fly) { sky.classList.add('go'); setTimeout(() => { sky.classList.remove('leave', 'go'); fly.undo(); }, 300); }
     if (DESK) api('GET', '/api/licence').then(l => { if (l.days >= 3) toast(`The key of this computer was last checked ${l.days} days ago. Connect to the internet within ${Math.max(1, l.limit - l.days)} day${l.limit - l.days > 1 ? 's' : ''}, or the software locks.`, 'warn'); }).catch(() => {});
     if (bad) toast('Your earlier results could not be moved yet. They are still safe on this computer and it is tried again at your next sign-in. ' + bad.message, 'bad');
     else if (moved) toast(`Your earlier results are now in your account: ${moved.added + moved.already} result set${moved.added + moved.already === 1 ? '' : 's'}.`);
